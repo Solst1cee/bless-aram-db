@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bless ARAM Database</title>
+<meta name="description" content="Every blessing in the Dota 2 arcade Bless ARAM, with filters, original Chinese text and patch history.">
+<link rel="icon" href="icons/10236.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try { const t = localStorage.getItem("bless.theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+  // Chinese text is hidden unless the viewer turned it on (set early to avoid a flash).
+  try { if (localStorage.getItem("bless.cn") !== "1") document.documentElement.classList.add("hide-cn"); }
+  catch { document.documentElement.classList.add("hide-cn"); }
+</script>
+<link rel="stylesheet" href="style.css?v=1795864480">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="#/blessings">
+      <span class="logo">B</span>
+      <span class="brand-text">Bless ARAM <em>Database</em></span>
+    </a>
+    <nav class="tabs" aria-label="Pages">
+      <a href="#/blessings" data-page="blessings">Blessings</a>
+      <a href="#/patches" data-page="patches">Patch Notes</a>
+      <a href="#/mechanics" data-page="mechanics">Mechanics</a>
+    </nav>
+    <div class="top-right">
+      <span class="current-patch" id="current-patch"></span>
+      <button class="theme-btn" id="theme" title="Switch light/dark" aria-label="Switch light/dark theme">
+        <svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Blessings page -->
+  <section id="page-blessings" class="page">
+    <div class="filters">
+      <div class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="Search name, ID, description (English or 中文)…" autocomplete="off">
+      </div>
+      <div class="filter-row">
+        <div class="chips" id="group-chips" role="group" aria-label="Type"></div>
+      </div>
+      <div class="filter-row selects">
+        <label>Tier
+          <select id="f-tier"></select>
+        </label>
+        <label>Hero
+          <select id="f-hero"><option value="">All heroes</option></select>
+        </label>
+        <label>Variant
+          <select id="f-variant">
+            <option value="">All</option>
+            <option value="base">Base only</option>
+            <option value="variant">Variants only (a–f)</option>
+          </select>
+        </label>
+        <label>Patch
+          <select id="f-patch"><option value="">Any patch</option></select>
+        </label>
+        <label>Scaling
+          <select id="f-scaling">
+            <option value="">Any</option>
+            <option value="amp">Says: Spell Amp</option>
+            <option value="cdr">Says: Cooldown reduction</option>
+          </select>
+        </label>
+        <label>Sort
+          <select id="f-sort">
+            <option value="tier">Rarity, then ID</option>
+            <option value="name">Name A–Z</option>
+            <option value="hero">Hero</option>
+            <option value="id">ID</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="f-removed"> Show removed</label>
+        <button class="link-btn" id="reset">Reset filters</button>
+      </div>
+    </div>
+
+    <div class="toolbar">
+      <span id="count" class="count"></span>
+      <div class="toolbar-right">
+        <div class="seg" role="group" aria-label="Hidden values">
+          <button data-values="num" title="Show real numbers (community catalog)">123</button>
+          <button data-values="ph" title="Show placeholder names like {dmg_pct}">{x}</button>
+        </div>
+        <div class="seg" role="group" aria-label="Card language">
+          <button data-cn title="Show the original Chinese text alongside English">Chinese <span class="cn-state">off</span></button>
+        </div>
+        <div class="seg" role="group" aria-label="Layout">
+          <button data-view="grid" class="on" title="Grid view">
+            <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg>
+          </button>
+          <button data-view="list" title="List view">
+            <svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="cards" class="cards grid"></div>
+    <button id="more" class="more" hidden>Show more</button>
+  </section>
+
+  <!-- Patch notes page -->
+  <section id="page-patches" class="page" hidden>
+    <div class="patch-layout">
+      <aside class="patch-index">
+        <h2>Patches</h2>
+        <ol id="patch-list"></ol>
+      </aside>
+      <div>
+        <div class="filters slim">
+          <div class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="pq" type="search" placeholder="Filter changes by name, ID or hero…" autocomplete="off">
+          </div>
+          <div class="chips" id="change-chips" role="group" aria-label="Change type"></div>
+        </div>
+        <div id="patch-notes"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Mechanics reference page -->
+  <section id="page-mechanics" class="page" hidden>
+    <div id="mechanics"></div>
+  </section>
+</main>
+
+<!-- Blessing detail -->
+<dialog id="detail" aria-labelledby="d-name">
+  <div class="d-wrap" id="d-body"></div>
+</dialog>
+
+<footer class="foot">
+  Data pulled from the game files of <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=2841152696" target="_blank" rel="noopener">Bless ARAM</a>.
+  Values in <span class="ph">{braces}</span> are calculated on the game server and aren't in any readable file. Heroes are auto-matched.
+</footer>
+
+<script src="data.js?v=1795865553"></script>
+<script src="app.js?v=1795865550"></script>
+</body>
+</html>
