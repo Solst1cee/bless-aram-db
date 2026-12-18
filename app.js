@@ -16,6 +16,8 @@
     "General 102xx": "General 102xx",
     "Special 200xx": "Special 200xx",
     "Special 210xx": "Special 210xx",
+    "Special 220xx": "Neutral-item effects 220xx",
+    "Special 230xx": "Item upgrades 230xx",
   };
   const groupLabel = g => GROUP_LABEL[g] || g;
 
@@ -411,8 +413,27 @@
       // The short description mostly repeats the description (and was re-translated this
       // patch), so leave it out here; the blessing's own page still has the full diff.
       const fields = c.fields.filter(f => f.field !== "Short description");
-      return `<li class="plain">${c.replaced ? `<p class="dim">Replaces the blessing that used this ID before.</p>` : ""}${fieldDiffs(fields)}</li>`;
+      const englishShown = fields.some(f => !isCnField(f));
+      return `<li class="plain">${c.replaced ? `<p class="dim">Replaces the blessing that used this ID before.</p>` : ""}${
+        cnNotes(c)}${englishShown ? "" : `<p class="dim cn-alt">Only the Chinese text changed; the game's English wasn't updated. Turn on Chinese to see it.</p>`}${fieldDiffs(fields)}</li>`;
     }).join("");
+  }
+  // English for Chinese lines the developer adds without updating the English text.
+  const CN_PHRASES = [
+    [/无法在初始福佑轮次中抽取/, "Can no longer be drawn in the first blessing round."],
+    [/此福佑无法重铸/, "Can't be reforged."],
+  ];
+  function cnNotes(c) {
+    const notes = [];
+    const name = (c.fields || []).find(x => x.field === "Name (CN)");
+    const digits = s => String(s).match(/\d+(\.\d+)?/g) || [];
+    // e.g. 5秒真男人 -> 3秒真男人: same name, only the number differs.
+    if (name && name.old.replace(/\d+(\.\d+)?/g, "#") === name.new.replace(/\d+(\.\d+)?/g, "#"))
+      notes.push(`The number in its Chinese name changed: ${digits(name.old).join(", ")} → ${digits(name.new).join(", ")}.`);
+    const f = (c.fields || []).find(x => x.field === "Description (CN)");
+    if (f) CN_PHRASES.filter(([re]) => re.test(f.new) !== re.test(f.old))
+      .forEach(([re, en]) => notes.push((re.test(f.new) ? "Now: " : "No longer: ") + en));
+    return notes.map(n => `<p class="cn-note">${esc(n)}</p>`).join("");
   }
   function blessingEntry(b, cs) {
     const tags = [...new Set(cs.map(c => c.type))].sort((x, y) => ORDER.indexOf(x) - ORDER.indexOf(y))
@@ -439,16 +460,18 @@
     const groups = new Map();
     byBless.forEach((cs, k) => {
       const b = byKey.get(k);
-      const g = b.hero_key ? "h:" + b.hero_key : (b.hero ? "n:" + b.hero : "general");
+      // Non-hero blessings are grouped by their type (General 100xx, Item upgrades 230xx ...).
+      const g = b.hero_key ? "h:" + b.hero_key : (b.hero ? "n:" + b.hero : "g:" + b.group);
       (groups.get(g) || groups.set(g, []).get(g)).push([b, cs]);
     });
     const heroName = g => D.heroes?.[g.slice(2)]?.name || groups.get(g)[0][0].hero;
     const keys = [...groups.keys()].sort((a, b) =>
-      a === "general" ? -1 : b === "general" ? 1 : heroName(a).localeCompare(heroName(b)));
+      a.startsWith("g:") !== b.startsWith("g:") ? (a.startsWith("g:") ? -1 : 1)
+        : a.startsWith("g:") ? a.localeCompare(b) : heroName(a).localeCompare(heroName(b)));
     return keys.map(g => {
       const list = groups.get(g).sort((x, y) => x[0].base_id - y[0].base_id || x[0].variant.localeCompare(y[0].variant));
-      const head = g === "general"
-        ? `<div class="pn-hero-head general"><h3>General blessings</h3><span class="dim">${list.length} blessing${list.length === 1 ? "" : "s"}</span></div>`
+      const head = g.startsWith("g:")
+        ? `<div class="pn-hero-head general"><h3>${esc(groupLabel(g.slice(2)))}</h3><span class="dim">${list.length} blessing${list.length === 1 ? "" : "s"}</span></div>`
         : heroHeader(g.slice(2), list[0][0].hero, list.length);
       return `<section class="pn-group">${head}${list.map(([b, cs]) => blessingEntry(b, cs)).join("")}</section>`;
     }).join("");
@@ -520,17 +543,22 @@
   // ---------- Mechanics page ----------
   function renderMechanics() {
     const stated = D.blessings.filter(b => !b.removed && b.scaling?.length);
-    const amp = D.amp_factor || [];
+    const all = D.amp_factor || [];
+    const amp = all.filter(a => a.factor != null && a.factor < 1);      // limited Spell Amp
+    const full = all.filter(a => a.factor === 1);                         // full Spell Amp despite the preview
+    const other = all.filter(a => a.factor == null);                      // special notes
     const items = amp.filter(a => a.kind === "item");
-    const byHero = new Map();
-    amp.filter(a => a.kind !== "item").forEach(a => (byHero.get(a.hero) || byHero.set(a.hero, []).get(a.hero)).push(a));
     const heroName = k => D.heroes?.[k]?.name || k;
     const abilityRow = a => {
       const icon = a.icon || (a.hero && D.heroes?.[a.hero]?.img) || "";
+      const what = a.factor == null ? esc(a.note)
+        : a.factor === 1 ? esc(a.note) : `Gets ${Math.round(a.factor * 100)}% of your Spell Amp`;
       return `<div class="mech-row">${icon ? `<img class="mech-icon" src="${esc(icon)}" alt="" loading="lazy">` : `<span class="mech-icon blank"></span>`}
-        <div><b>${esc(a.name)}</b>${a.custom ? ` <span class="tag neutral">Bless ARAM item</span>` : ""}
-        <div class="dim">Gets ${Math.round(a.factor * 100)}% of your Spell Amp</div></div></div>`;
+        <div><b>${esc(a.name)}</b>${a.hero && a.factor !== 0.3 ? ` <span class="tag hero">${esc(heroName(a.hero))}</span>` : ""}${a.custom ? ` <span class="tag neutral">Bless ARAM item</span>` : ""}
+        <div class="dim">${what}</div></div></div>`;
     };
+    const byHero = new Map();
+    amp.filter(a => a.kind !== "item").forEach(a => (byHero.get(a.hero) || byHero.set(a.hero, []).get(a.hero)).push(a));
     const heroSections = [...byHero.keys()].sort((x, y) => heroName(x).localeCompare(heroName(y))).map(k =>
       `<section class="pn-group">${heroHeader(k, heroName(k), byHero.get(k).length, ["ability", "abilities"])}
         ${byHero.get(k).map(abilityRow).join("")}</section>`).join("");
@@ -550,12 +578,20 @@
       </article>
       <article class="patch">
         <header><h2>Spell Amp limited in this mode</h2><span class="pub">${amp.length} abilities and items</span></header>
-        <p class="note">From the game file <code>abilityspellamplifyfactor.txt</code>: these only get part of your Spell
-        Amplification in Bless ARAM. The in-game tooltip of each one also says so.</p>
+        <p class="note">These only get part of your Spell Amplification in Bless ARAM, as their in-game tooltips say
+        (read from the mode's tooltip text).</p>
         <section class="pn-group"><div class="pn-hero-head general"><h3>Items</h3><span class="dim">${items.length} items</span></div>
           ${items.map(abilityRow).join("")}</section>
         ${heroSections}
-      </article>`;
+      </article>
+      ${full.length || other.length ? `<article class="patch">
+        <header><h2>Other Spell Amp notes</h2></header>
+        <p class="note">From the same tooltip text.</p>
+        ${full.length ? `<section class="pn-group"><div class="pn-hero-head general"><h3>Full Spell Amp</h3><span class="dim">${full.length} abilities</span></div>
+          ${full.map(abilityRow).join("")}</section>` : ""}
+        ${other.length ? `<section class="pn-group"><div class="pn-hero-head general"><h3>Special cases</h3></div>
+          ${other.map(abilityRow).join("")}</section>` : ""}
+      </article>` : ""}`;
     $("#mechanics").addEventListener("click", e => {
       const c = e.target.closest("[data-id]"); if (c) location.hash = `#/blessing/${c.dataset.id}`;
     });

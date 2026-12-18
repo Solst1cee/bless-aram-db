@@ -388,6 +388,8 @@ details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .pn-body li { margin: 2px 0; }
 .pn-body li.plain { list-style: none; margin-left: -18px; }
 .pn-body li.plain p { margin: 0 0 4px; font-size: 13px; }
+.pn-body li.plain p.cn-note { font-size: 14px; color: var(--text); }
+.pn-body li.plain p.cn-note::before { content: "• "; color: var(--chg); }
 @media (max-width: 760px) {
   .pn-portrait { width: 80px; height: 45px; }
   .pn-hero-head h3 { font-size: 18px; }

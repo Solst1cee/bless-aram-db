@@ -1,7 +1,7 @@
 # Bless ARAM Database
 
 A fan-made, searchable database of the blessings in the Dota 2 arcade game
-[Bless ARAM](https://steamcommunity.com/sharedfiles/filedetails/?id=2841152696), with
+[Bless ARAM](https://steamcommunity.com/sharedfiles/filedetails/?id=1983429858), with
 patch notes grouped by hero.
 
 All data is read from the game's own files (names, descriptions, icons) plus the official
