@@ -17,7 +17,7 @@
     "Special 200xx": "Special 200xx",
     "Special 210xx": "Special 210xx",
     "Special 220xx": "Neutral-item effects 220xx",
-    "Special 230xx": "Item upgrades 230xx",
+    "Special 230xx": "Item upgrades & grants 230xx",
   };
   const groupLabel = g => GROUP_LABEL[g] || g;
 
@@ -26,6 +26,7 @@
     purple: { label: "Purple", rank: "SR", order: 1 },
     blue: { label: "Blue", rank: "R", order: 2 },
   };
+  const inactive = b => b.removed || b.pool_status;
   const tierName = t => TIERS[t] ? `${TIERS[t].label} (${TIERS[t].rank})` : "Unknown";
   const CHANGE = {
     added: { label: "New", cls: "new" },
@@ -33,6 +34,9 @@
     tier: { label: "Tier changed", cls: "chg" },
     buff: { label: "Buffed", cls: "new" },
     nerf: { label: "Nerfed", cls: "del" },
+    out_of_pool: { label: "Out of rotation", cls: "del", info: "Removed from regular draws. The game files still contain this blessing." },
+    unlisted: { label: "Unconfirmed", cls: "neutral", info: "Found in the files only. Availability and tier are unconfirmed." },
+    restored: { label: "Back in rotation", cls: "new", info: "Available in regular draws again." },
     removed: { label: "Removed", cls: "del" },
     translation: { label: "Translation", cls: "neutral" },
   };
@@ -63,7 +67,7 @@
   const VALUES_DATE = D.values_baseline || "";
   const laterPatches = patches.filter(p => p.version > VALUES_DATE);
   const staleKeys = new Set(laterPatches
-    .flatMap(p => p.changes.filter(c => ["buff", "nerf", "changed", "added"].includes(c.type)).map(c => c.key)));
+    .flatMap(p => p.changes.filter(c => ["buff", "nerf", "changed", "added", "tier"].includes(c.type)).map(c => c.key)));
   // Patches that rebalanced whole groups without listing them (e.g. 146 hero blessings).
   const staleGroups = new Set(laterPatches.flatMap(p => p.rebalanced?.groups || []));
   D.blessings.forEach(b => { if (staleGroups.has(b.group)) staleKeys.add(b.key); });
@@ -160,7 +164,7 @@
 
   function initFilters() {
     const groups = [...new Set(D.blessings.map(b => b.group))].sort();
-    const count = g => D.blessings.filter(b => !b.removed && (!g || b.group === g)).length;
+    const count = g => D.blessings.filter(b => !inactive(b) && (!g || b.group === g)).length;
     $("#group-chips").innerHTML = [["", "All"], ...groups.map(g => [g, groupLabel(g)])]
       .map(([g, l]) => `<button class="chip" data-group="${esc(g)}">${esc(l)}<b>${count(g)}</b></button>`).join("");
     const heroes = [...new Set(D.blessings.map(b => b.hero).filter(Boolean))].sort();
@@ -168,7 +172,7 @@
       `<option value="-">General (no hero)</option>` + heroes.map(h => `<option>${esc(h)}</option>`).join(""));
     $("#f-patch").insertAdjacentHTML("beforeend", [...patches].reverse().map(p =>
       `<option value="${esc(p.version)}">${esc(p.label)} (new or changed)</option>`).join(""));
-    const live = D.blessings.filter(b => !b.removed);
+    const live = D.blessings.filter(b => !inactive(b));
     const tierCount = t => live.filter(b => (b.tier || "") === t).length;
     $("#f-tier").innerHTML = `<option value="">All tiers</option>` +
       ["orange", "purple", "blue"].map(t => `<option value="${t}">${tierName(t)} · ${tierCount(t)}</option>`).join("") +
@@ -223,7 +227,7 @@
     const q = state.q.trim().toLowerCase();
     const inPatch = state.patch ? touchedIn(state.patch) : null;
     const list = D.blessings.filter(b =>
-      (state.removed || !b.removed) &&
+      (state.removed || !inactive(b)) &&
       (!state.group || b.group === state.group) &&
       (!state.tier || (state.tier === "-" ? !b.tier : b.tier === state.tier)) &&
       (!state.hero || (state.hero === "-" ? !b.hero : b.hero === state.hero)) &&
@@ -252,6 +256,7 @@
     let h = tierTag(b);
     if (b.hero) h += `<span class="tag hero">${esc(b.hero)}</span>`;
     h += scaleTags(b);
+    if (b.pool_status) return h + `<span class="tag ${CHANGE[b.pool_status].cls}">${CHANGE[b.pool_status].label}</span>`;
     if (b.removed) return h + `<span class="tag del">Removed</span>`;
     const seen = new Set();
     (latestChange.get(b.key) || []).forEach(c => {
@@ -290,15 +295,16 @@
     if (!h.length) return `<p class="note">No recorded history.</p>`;
     return `<ol class="timeline">${[...h].reverse().map(e => {
       const when = `<div class="when">${esc(e.patch.label)} patch<small>${esc(e.patch.published)}</small></div>`;
+      if (CHANGE[e.type]?.info) return `<li>${when}<p>${CHANGE[e.type].info}</p></li>`;
       if (e.type === "baseline") return `<li>${when}<p>First recorded version in this database (no earlier data to compare).</p></li>`;
       if (e.type === "added" && e.replaced) return `<li class="added">${when}<p>New blessing at this ID, replacing the previous one (crossed out).</p>${fieldDiffs(e.fields)}</li>`;
       if (e.type === "added") return `<li class="added">${when}<p>Blessing added.${e.official && e.patch.added_note ? ` <em>${esc(e.patch.added_note)}</em>` : ""}</p></li>`;
       if (e.type === "translation") return `<li>${when}<p>English text re-translated (the Chinese original didn't change).</p>${fieldDiffs(e.fields)}</li>`;
       if (e.type === "removed") return `<li class="removed">${when}<p>Blessing removed.</p></li>`;
-      if (e.type === "tier") return `<li class="changed">${when}<p>Tier changed to <span class="tag tier t-${esc(e.to)}">${esc(tierName(e.to))}</span> (official notes).</p></li>`;
-      if (e.type === "buff") return `<li class="added">${when}<p>Buffed (official notes; exact numbers not published).</p></li>`;
-      if (e.type === "nerf") return `<li class="removed">${when}<p>Nerfed (official notes; exact numbers not published).</p></li>`;
-      return `<li class="changed">${when}<p>${e.fields.length} field${e.fields.length > 1 ? "s" : ""} changed:</p>${fieldDiffs(e.fields)}</li>`;
+      if (e.type === "tier") return `<li class="changed">${when}<p>Tier changed ${e.from ? "from " + esc(tierName(e.from)) + " " : ""}to <span class="tag tier t-${esc(e.to)}">${esc(tierName(e.to))}</span> (official notes).</p></li>`;
+      if (e.type === "buff") return `<li class="added">${when}<p>Buffed · ${esc(e.note || "Exact numbers not published.")}</p></li>`;
+      if (e.type === "nerf") return `<li class="removed">${when}<p>Nerfed · ${esc(e.note || "Exact numbers not published.")}</p></li>`;
+      return `<li class="changed">${when}<p>${e.note ? esc(e.note) + " " : ""}${e.fields.length} field${e.fields.length > 1 ? "s" : ""} changed:</p>${fieldDiffs(e.fields)}</li>`;
     }).join("")}</ol>`;
   }
 
@@ -345,9 +351,11 @@
         <div class="stat"><span>Variant</span><b>${b.variant ? esc(b.variant.toUpperCase()) + " of " + b.base_id : "Base"}</b></div>
         <div class="stat"><span>First recorded</span><b>${esc(patchByVer.get(b.added_in)?.label || b.added_in)}</b></div>
       </div>
+      ${b.pool_status ? `<p class="cn-note">${CHANGE[b.pool_status].info}</p>` : ""}
+      ${(latestChange.get(b.key) || []).filter(c => c.note).map(c => `<p class="cn-note">${esc(latest.label)} · ${esc(c.note)}</p>`).join("")}
       <p class="note tier-note">${b.tier
         ? `Tier source: ${esc(b.tier_source || "data/tiers.csv")}`
-        : "Tier unknown: the game gets tiers from its server, so they're not in the files. Fill it in data/tiers.csv."}</p>
+        : "Tier unconfirmed. Check the in-game catalog for the current rarity."}</p>
       ${family.length > 1 ? `<div class="d-sec"><h4>Variants</h4><div class="family">${family.map(x =>
         `<a href="#/blessing/${esc(x.id)}" class="${x.id === b.id ? "on" : ""}">${esc(x.id)} · ${esc(x.name_en)}</a>`).join("")}</div></div>` : ""}
       <div class="d-sec"><h4>Description</h4><div class="d-text">${fill(b.desc_en, b) || "<em>No English description in game files.</em>"}</div></div>
@@ -368,7 +376,7 @@
 
   const SECTIONS = [
     ["added", "New blessings"], ["tier", "Tier changes"], ["buff", "Buffed"], ["nerf", "Nerfed"],
-    ["changed", "Text changed"], ["removed", "Removed blessings"], ["translation", "Translation updates"],
+    ["changed", "Text changed"], ["out_of_pool", "Out of rotation"], ["unlisted", "Unconfirmed"], ["restored", "Back in rotation"], ["removed", "Removed blessings"], ["translation", "Translation updates"],
   ];
 
   function initPatches() {
@@ -376,7 +384,7 @@
       const n = new Set(realChanges(p).map(c => c.key)).size;
       return `<li><a href="#/patches/${esc(p.version)}">${esc(p.label)}<small>${n ? `${n} blessing${n === 1 ? "" : "s"} affected` : "First recorded"}</small></a></li>`;
     }).join("");
-    const types = [["", "All"], ...SECTIONS.map(([t]) => [t, CHANGE[t].label])];
+    const types = [["", "All"], ...SECTIONS.filter(([t]) => t !== "restored" || patches.some(p => p.changes.some(c => c.type === t))).map(([t]) => [t, CHANGE[t].label])];
     $("#change-chips").innerHTML = types.map(([t, l]) => `<button class="chip" data-type="${t}">${l}</button>`).join("");
     $("#change-chips").addEventListener("click", e => {
       const c = e.target.closest(".chip"); if (c) { pstate.type = c.dataset.type; renderPatches(); }
@@ -402,20 +410,21 @@
 
   // Dota-style patch layout: "General blessings" first, then one section per hero
   // (portrait, attribute icon, name), each listing that hero's blessings and what changed.
-  const ORDER = ["added", "tier", "buff", "nerf", "changed", "removed"];
+  const ORDER = ["added", "tier", "buff", "nerf", "changed", "out_of_pool", "unlisted", "restored", "removed"];
   function entryBody(b, cs) {
     return cs.map(c => {
-      if (c.type === "tier") return `<li>Tier is now <span class="tag tier t-${esc(c.to)}">${esc(tierName(c.to))}</span></li>`;
-      if (c.type === "buff") return `<li>Buffed <span class="dim">(official notes; numbers not published)</span></li>`;
-      if (c.type === "nerf") return `<li>Nerfed <span class="dim">(official notes; numbers not published)</span></li>`;
+      if (CHANGE[c.type].info) return `<li>${CHANGE[c.type].info}</li>`;
+      if (c.type === "tier") return `<li>${c.from ? esc(tierName(c.from)) + " →" : "Tier is now"} <span class="tag tier t-${esc(c.to)}">${esc(tierName(c.to))}</span></li>`;
+      if (c.type === "buff") return `<li>${esc(c.note || "Buffed · Exact numbers not published.")}</li>`;
+      if (c.type === "nerf") return `<li>${esc(c.note || "Nerfed · Exact numbers not published.")}</li>`;
       if (c.type === "removed") return `<li>Removed from the game</li>`;
-      if (c.type === "added" && !c.replaced) return `<li class="plain">${descHtml(b)}</li>`;
+      if (c.type === "added" && !c.replaced) return `<li class="plain">${c.effect ? esc(c.effect) : descHtml(b)}</li>`;
       // The short description mostly repeats the description (and was re-translated this
       // patch), so leave it out here; the blessing's own page still has the full diff.
       const fields = c.fields.filter(f => f.field !== "Short description");
       const englishShown = fields.some(f => !isCnField(f));
       return `<li class="plain">${c.replaced ? `<p class="dim">Replaces the blessing that used this ID before.</p>` : ""}${
-        cnNotes(c)}${englishShown ? "" : `<p class="dim cn-alt">Only the Chinese text changed; the game's English wasn't updated. Turn on Chinese to see it.</p>`}${fieldDiffs(fields)}</li>`;
+        c.note ? `<p class="cn-note">${esc(c.note)}</p>` : ""}${cnNotes(c)}${englishShown ? "" : `<p class="dim cn-alt">Only the Chinese text changed; the game's English wasn't updated. Turn on Chinese to see it.</p>`}${fieldDiffs(fields)}</li>`;
     }).join("");
   }
   // English for Chinese lines the developer adds without updating the English text.
@@ -460,7 +469,7 @@
     const groups = new Map();
     byBless.forEach((cs, k) => {
       const b = byKey.get(k);
-      // Non-hero blessings are grouped by their type (General 100xx, Item upgrades 230xx ...).
+      // Non-hero blessings are grouped by their type (General 100xx, Item upgrades & grants 230xx ...).
       const g = b.hero_key ? "h:" + b.hero_key : (b.hero ? "n:" + b.hero : "g:" + b.group);
       (groups.get(g) || groups.set(g, []).get(g)).push([b, cs]);
     });
@@ -490,11 +499,12 @@
       const sums = SECTIONS.filter(([t]) => count(t))
         .map(([t]) => `<span class="tag ${CHANGE[t].cls}">${count(t)} ${CHANGE[t].label.toLowerCase()}</span>`).join("");
       const head = `<header><h2>${esc(p.label)} patch</h2><span class="pub">Published ${esc(p.published)}</span>
+        ${p.details_url ? `<a href="patch-${esc(p.version)}.md" download>Download patch notes (.md)</a>` : ""}
         <div class="sums">${sums || `<span class="tag hero">${p.count} blessings</span>`}</div></header>`;
       const official = p.summary?.length ? `<div class="official">
-          <h3>Official notes</h3>
+          <h3>${p.details_url ? "Patch highlights" : p.source ? "Official notes" : "Game file comparison"}</h3>
           <ul>${p.summary.map(s => `<li>${esc(s)}</li>`).join("")}</ul>
-          ${p.source ? `<p class="note">Source: <a href="${esc(p.source)}" target="_blank" rel="noopener">Steam change notes</a>. ${esc(p.source_note || "")}</p>` : ""}
+          ${p.source ? `<p class="note">Source: <a href="${esc(p.source)}" target="_blank" rel="noopener">Steam change notes</a>${p.details_url ? ` · <a href="${esc(p.details_url)}" target="_blank" rel="noopener">Full announcement (Chinese)</a>` : ""}. ${esc(p.source_note || "")}</p>` : ""}
         </div>` : "";
       const grouped = groupedChanges(p, match);
       const trans = p.changes.filter(c => c.type === "translation" && match(c));
@@ -542,7 +552,7 @@
 
   // ---------- Mechanics page ----------
   function renderMechanics() {
-    const stated = D.blessings.filter(b => !b.removed && b.scaling?.length);
+    const stated = D.blessings.filter(b => !inactive(b) && b.scaling?.length);
     const all = D.amp_factor || [];
     const amp = all.filter(a => a.factor != null && a.factor < 1);      // limited Spell Amp
     const full = all.filter(a => a.factor === 1);                         // full Spell Amp despite the preview
